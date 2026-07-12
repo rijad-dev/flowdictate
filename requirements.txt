@@ -1,0 +1,7 @@
+keyboard>=0.13.5
+sounddevice>=0.5
+pyperclip>=1.9
+pystray>=0.19
+pillow>=10
+openai>=1.60
+python-dotenv>=1.0
