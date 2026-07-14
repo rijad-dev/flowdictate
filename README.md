@@ -53,6 +53,12 @@ Wird beim ersten Start automatisch erzeugt. Wichtige Schlüssel:
 
 Nach Änderungen an `config.json`: App über das Tray-Menü beenden und neu starten.
 
+## App-Kontext-Erkennung
+
+FlowDictate erkennt automatisch das fokussierte Fenster (App-Name und Fenstertitel) und übergibt diese Information an die KI. 
+Der Schreibstil passt sich automatisch an (z. B. formeller in E-Mails, lockerer in Messengern).
+**Programmcode** wird von der KI **nur dann** ausgegeben, wenn du dich in einer bekannten IDE oder einem Code-Editor (wie VS Code, PyCharm, IntelliJ) befindest **oder** wenn du dein Diktat explizit mit "Schreibe Code: ..." beginnst. In alltäglichen Anwendungen (wie Chrome, Outlook oder Word) wird zwingend normaler Fließtext geschrieben, selbst wenn das Diktat nach Code klingt.
+
 ## Autostart (optional)
 
 `Win+R` → `shell:startup` → Enter → Verknüpfung zu `run.bat` in den Ordner legen.
@@ -68,7 +74,7 @@ Nach Änderungen an `config.json`: App über das Tray-Menü beenden und neu star
 ## Bekannte Grenzen
 
 - Kein Live-Streaming: Text erscheint erst nach dem Stoppen (~2–5 s Latenz).
-- Keine App-Kontext-Erkennung, kein selbstlernendes Wörterbuch (nur `vocabulary_hint`).
+- Kein selbstlernendes Wörterbuch (nur `vocabulary_hint`).
 - Die Fn-Taste kann kein Hotkey sein (wird von der Laptop-Firmware abgefangen, nicht von Windows).
 - Kein Einfügen in als Administrator laufende Fenster (Windows-Sicherheitsgrenze UIPI); der Text liegt dann im Clipboard.
 - Nicht-Text-Clipboard-Inhalte (Bilder) gehen beim Wiederherstellen verloren; Transkripte tauchen in der Windows-Clipboard-Historie (Win+V) auf.

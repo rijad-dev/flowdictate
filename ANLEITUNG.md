@@ -89,13 +89,13 @@ Ungefähr **0,3–0,4 Cent pro Diktat-Minute** (Transkription ~0,3 ct/Min + Clea
 **Kann:**
 - Systemweit in jede App diktieren (Toggle-Hotkey)
 - Deutsch, Englisch und ~100 weitere Sprachen (automatische Erkennung)
+- App-Kontext-Erkennung (passt den Schreibstil automatisch an E-Mail vs. Chat an und generiert Programmcode in IDEs)
 - Automatische Zeichensetzung + KI-Cleanup („ähm" weg, „das das" weg, Groß-/Kleinschreibung korrekt)
 - Eigene Begriffe über `vocabulary_hint` bevorzugen
 - Läuft unsichtbar im Tray, startet auf Wunsch mit Windows
 
 **Kann (noch) nicht:**
 - Kein Live-Text während des Sprechens — der Text kommt erst nach dem Stoppen (~2–5 s)
-- Keine App-Erkennung (passt den Stil nicht automatisch an E-Mail vs. Chat an)
 - Kein selbstlernendes Wörterbuch (nur der manuelle `vocabulary_hint`)
 - Die **Fn-Taste** kann nicht als Hotkey dienen (wird von der Laptop-Firmware abgefangen)
 - Kein Einfügen in Programme, die als **Administrator** laufen (Text liegt dann im Clipboard)

@@ -3,6 +3,8 @@
 import logging
 import threading
 import time
+import ctypes
+from ctypes import wintypes
 
 import config
 from inserter import InsertError
@@ -32,6 +34,7 @@ class Controller:
         self._lock = threading.Lock()
         self._last_toggle = 0.0
         self._cap_timer = None
+        self._current_context = None
 
     def toggle(self) -> None:
         """Hotkey-Einstieg — läuft im Hook-Thread und muss sofort zurückkehren."""
@@ -56,6 +59,7 @@ class Controller:
             return
         try:
             self._recorder.start()
+            self._current_context = self._get_active_context()
         except RecorderError as exc:
             self._fail_to_idle(str(exc))
             return
@@ -97,7 +101,7 @@ class Controller:
                 self._tray.notify("Nichts erkannt.")
                 return
             if self._cfg["cleanup_enabled"]:
-                text = self._cleaner.clean(text)
+                text = self._cleaner.clean(text, self._current_context)
             try:
                 self._inserter.insert(text)
             except InsertError as exc:
@@ -140,3 +144,31 @@ class Controller:
             config.LAST_RECORDING_PATH.write_bytes(wav_bytes)
         except OSError:
             log.exception("last_recording.wav konnte nicht gespeichert werden")
+
+    def _get_active_context(self) -> dict | None:
+        try:
+            user32 = ctypes.windll.user32
+            kernel32 = ctypes.windll.kernel32
+            hwnd = user32.GetForegroundWindow()
+            if not hwnd:
+                return None
+            length = user32.GetWindowTextLengthW(hwnd)
+            title = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, title, length + 1)
+            
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            
+            h_process = kernel32.OpenProcess(0x1000, False, pid)
+            exe_name = "Unknown"
+            if h_process:
+                exe_path = ctypes.create_unicode_buffer(260)
+                size = wintypes.DWORD(260)
+                if kernel32.QueryFullProcessImageNameW(h_process, 0, exe_path, ctypes.byref(size)):
+                    exe_name = __import__("os").path.basename(exe_path.value)
+                kernel32.CloseHandle(h_process)
+                
+            return {"title": title.value, "app": exe_name}
+        except Exception as e:
+            log.warning(f"Kontext-Erkennung fehlgeschlagen: {e}")
+            return None

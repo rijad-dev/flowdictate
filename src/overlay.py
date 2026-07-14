@@ -13,6 +13,11 @@ import queue
 import threading
 import tkinter as tk
 
+try:
+    ctypes.windll.shcore.SetProcessDpiAwareness(1)
+except Exception:
+    pass
+
 log = logging.getLogger(__name__)
 
 # Win32 Extended-Window-Styles: nie Fokus nehmen (sonst ginge der Paste ins
@@ -23,7 +28,7 @@ WS_EX_TRANSPARENT = 0x00000020
 WS_EX_TOOLWINDOW = 0x00000080
 
 WIDTH, HEIGHT = 232, 44
-MARGIN_BOTTOM = 80  # Abstand über der Taskleiste
+MARGIN_BOTTOM = 120  # Abstand über der Taskleiste
 FRAME_MS = 80
 
 TRANSPARENT_COLOR = "#010203"  # wird per -transparentcolor ausgestanzt
@@ -87,8 +92,36 @@ class Overlay:
         self._root.attributes("-topmost", True)
         self._root.attributes("-transparentcolor", TRANSPARENT_COLOR)
         self._root.attributes("-alpha", 0.0)  # unsichtbar, bis Styles gesetzt sind
-        x = (self._root.winfo_screenwidth() - WIDTH) // 2
-        y = self._root.winfo_screenheight() - HEIGHT - MARGIN_BOTTOM
+        
+        try:
+            import ctypes
+            user32 = ctypes.windll.user32
+            class POINT(ctypes.Structure):
+                _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+            pt = POINT()
+            user32.GetCursorPos(ctypes.byref(pt))
+            hMonitor = user32.MonitorFromPoint(pt, 2)
+            
+            class RECT(ctypes.Structure):
+                _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), 
+                            ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+            class MONITORINFO(ctypes.Structure):
+                _fields_ = [("cbSize", ctypes.c_uint), ("rcMonitor", RECT), 
+                            ("rcWork", RECT), ("dwFlags", ctypes.c_uint)]
+            mi = MONITORINFO()
+            mi.cbSize = ctypes.sizeof(MONITORINFO)
+            user32.GetMonitorInfoW(hMonitor, ctypes.byref(mi))
+            
+            mon_left = mi.rcMonitor.left
+            mon_bottom = mi.rcMonitor.bottom
+            mon_width = mi.rcMonitor.right - mi.rcMonitor.left
+            x = mon_left + (mon_width - WIDTH) // 2
+            y = mon_bottom - HEIGHT - MARGIN_BOTTOM
+        except Exception as e:
+            log.warning(f"Monitor konnte nicht bestimmt werden: {e}")
+            x = (self._root.winfo_screenwidth() - WIDTH) // 2
+            y = self._root.winfo_screenheight() - HEIGHT - MARGIN_BOTTOM
+
         self._root.geometry(f"{WIDTH}x{HEIGHT}+{x}+{y}")
 
         self._canvas = tk.Canvas(
@@ -112,7 +145,7 @@ class Overlay:
             for _ in range(3)
         ]
         self._text = self._canvas.create_text(
-            58,
+            75,
             HEIGHT // 2,
             text="",
             fill=TEXT_COLOR,
@@ -180,7 +213,7 @@ class Overlay:
             # Ein roter Punkt, Radius pulsiert.
             radius = 6 + 2 * math.sin(self._frame * 0.5)
             self._canvas.coords(
-                self._indicator[0], 30 - radius, cy - radius, 30 + radius, cy + radius
+                self._indicator[0], 45 - radius, cy - radius, 45 + radius, cy + radius
             )
             self._canvas.itemconfigure(
                 self._indicator[0], fill=RECORD_COLOR, outline=""
@@ -193,7 +226,7 @@ class Overlay:
                 phase = math.sin(self._frame * 0.55 - i * 0.9)
                 lift = 3 * max(0.0, phase)
                 bright = phase > 0.3
-                x = 22 + i * 12
+                x = 25 + i * 14
                 self._canvas.coords(dot, x - 4, cy - 4 - lift, x + 4, cy + 4 - lift)
                 self._canvas.itemconfigure(
                     dot, fill=BUSY_COLOR if bright else BUSY_DIM_COLOR, outline=""
