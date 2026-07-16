@@ -13,7 +13,7 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = PROJECT_DIR / "config.json"
 ENV_PATH = PROJECT_DIR / ".env"
 # Optionaler Fallback: zentrale Secrets-.env zwei Ebenen ueber dem Projekt.
-# Existiert die Datei nicht (Normalfall ausserhalb dieses Workspaces), wird sie ignoriert.
+# Existiert die Datei nicht, wird sie stillschweigend ignoriert.
 SECRETS_ENV_PATH = PROJECT_DIR.parent.parent / "_secrets" / ".env"
 LAST_RECORDING_PATH = PROJECT_DIR / "last_recording.wav"
 LOG_PATH = PROJECT_DIR / "flowdictate.log"
@@ -29,6 +29,7 @@ DEFAULTS = {
     "transcription_model": "gpt-4o-mini-transcribe",
     "cleanup_enabled": True,
     "cleanup_model": "gpt-4o-mini",
+    "cleanup_max_tokens": 4000,
     "max_recording_seconds": 300,
     "sample_rate": 16000,
     "paste_restore_delay_ms": 300,
@@ -42,6 +43,7 @@ _ENUMS = {
     "transcription_model": ("gpt-4o-mini-transcribe", "whisper-1"),
 }
 _INT_RANGES = {
+    "cleanup_max_tokens": (100, 16000),
     "max_recording_seconds": (5, 1800),
     "sample_rate": (8000, 48000),
     "paste_restore_delay_ms": (50, 2000),
@@ -112,7 +114,7 @@ def save_config(cfg: dict) -> None:
 def load_api_key() -> str | None:
     """Liest den Key bei jedem Aufruf neu, damit .env-Änderungen ohne Neustart greifen.
 
-    Reihenfolge: Projekt-.env → Workspace-_secrets/.env → Umgebungsvariable.
+    Reihenfolge: Projekt-.env → zentrale _secrets/.env → Umgebungsvariable.
     Platzhalter-Werte werden übersprungen.
     """
     candidates = []

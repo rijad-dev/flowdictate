@@ -47,6 +47,7 @@ Wird beim ersten Start automatisch erzeugt. Wichtige Schlüssel:
 | `hotkey` | `ctrl+alt+u` | Start/Stopp-Taste. Alternativ z. B. `f8` (dann entfällt das Warten auf losgelassene Modifier-Tasten) |
 | `language` | `auto` | `auto`, `de` oder `en` — `de` verbessert kurze deutsche Diktate |
 | `cleanup_enabled` | `true` | Füllwörter („ähm") entfernen, Zeichensetzung glätten |
+| `cleanup_max_tokens` | `4000` | Kosten-Cap für die Cleanup-Antwort; bei Abschneiden wird der Rohtext eingefügt |
 | `max_recording_seconds` | `300` | Sicherheits-Cap: Aufnahme stoppt automatisch |
 | `overlay_enabled` | `true` | Status-Pill unten mittig (Aufnahme-/Transkriptions-Anzeige) an/aus |
 | `vocabulary_hint` | `""` | Eigennamen für bessere Erkennung, z. B. `"Acme GmbH, Musterstadt, n8n"` |

@@ -46,11 +46,19 @@ class Cleaner:
             response = client.chat.completions.create(
                 model=self._cfg["cleanup_model"],
                 temperature=0.2,
+                max_completion_tokens=self._cfg["cleanup_max_tokens"],
                 messages=[
                     {"role": "system", "content": prompt},
                     {"role": "user", "content": text},
                 ],
             )
+            if response.choices[0].finish_reason == "length":
+                # Abgeschnittene Antwort waere Textverlust — dann lieber Rohtext.
+                log.warning(
+                    "Cleanup-Antwort am Token-Limit (%d) abgeschnitten — Rohtext wird verwendet",
+                    self._cfg["cleanup_max_tokens"],
+                )
+                return text
             cleaned = (response.choices[0].message.content or "").strip()
             return cleaned or text
         except Exception:

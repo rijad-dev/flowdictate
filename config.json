@@ -4,6 +4,7 @@
   "transcription_model": "gpt-4o-mini-transcribe",
   "cleanup_enabled": true,
   "cleanup_model": "gpt-4o-mini",
+  "cleanup_max_tokens": 4000,
   "max_recording_seconds": 300,
   "sample_rate": 16000,
   "paste_restore_delay_ms": 300,
