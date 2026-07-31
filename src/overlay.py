@@ -12,6 +12,7 @@ import math
 import queue
 import threading
 import tkinter as tk
+from collections.abc import Callable
 
 try:
     ctypes.windll.shcore.SetProcessDpiAwareness(1)
@@ -40,12 +41,53 @@ BUSY_DIM_COLOR = "#7a5c14"
 
 STATE_TEXTS = {"recording": "Aufnahme läuft", "busy": "Transkribiere …"}
 
+# Equalizer-Balken während der Aufnahme — alle Werte hier justierbar.
+BAR_COUNT = 5
+BAR_WIDTH = 4
+BAR_GAP = 4
+BAR_MIN_HEIGHT = 4  # Ruhezustand: kleine Punkte
+BAR_MAX_HEIGHT = 28
+BAR_WEIGHTS = (0.55, 0.8, 1.0, 0.8, 0.55)  # Mitte am höchsten; Länge == BAR_COUNT
+BAR_WIGGLE = 0.25  # phasenversetztes Zittern, damit die Balken nicht synchron laufen
+BAR_WIGGLE_SPEED = 0.9
+BARS_CENTER_X = 45  # ersetzt den bisherigen roten Punkt bei x=45
+LEVEL_GATE = 0.02  # Peak-Rauschschwelle: darunter gilt Stille
+LEVEL_EXPONENT = 0.5  # Wurzelkurve: leise Sprache bleibt sichtbar
+LEVEL_ATTACK = 0.6  # Glättung, abgestimmt auf RECORD_FRAME_MS
+LEVEL_DECAY = 0.2
+RECORD_FRAME_MS = 50  # 20 fps nur während Aufnahme; busy bleibt bei FRAME_MS
+_BARS_X0 = BARS_CENTER_X - (BAR_COUNT * BAR_WIDTH + (BAR_COUNT - 1) * BAR_GAP) // 2
+
+
+def shape_level(raw: float) -> float:
+    """Rohpegel -> Anzeigepegel: Rausch-Gate + Wurzelkurve."""
+    if raw < LEVEL_GATE:
+        return 0.0
+    return min(1.0, raw**LEVEL_EXPONENT)
+
+
+def bar_heights(level: float, frame: int) -> list[float]:
+    """Balkenhöhen in Pixeln (BAR_COUNT Stück) aus geglättetem Pegel 0.0-1.0."""
+    heights = []
+    for i in range(BAR_COUNT):
+        wiggle = 1.0 + BAR_WIGGLE * math.sin(frame * BAR_WIGGLE_SPEED + i * 1.7)
+        h = BAR_MIN_HEIGHT + level * BAR_WEIGHTS[i] * wiggle * (
+            BAR_MAX_HEIGHT - BAR_MIN_HEIGHT
+        )
+        heights.append(min(BAR_MAX_HEIGHT, max(BAR_MIN_HEIGHT, h)))
+    return heights
+
 
 class Overlay:
     """API spiegelt tray.Tray: set_state("idle"|"recording"|"busy"), stop()."""
 
-    def __init__(self, enabled: bool = True):
+    def __init__(
+        self,
+        enabled: bool = True,
+        level_provider: Callable[[], float] | None = None,
+    ):
         self.enabled = enabled
+        self._level_provider = level_provider
         self._commands = queue.Queue()
         self._thread = None
         if enabled:
@@ -73,6 +115,7 @@ class Overlay:
             self._build_window()
             self._state = "idle"
             self._frame = 0
+            self._level = 0.0
             self._anim_running = False
             self._root.after(50, self._poll)
             self._root.mainloop()
@@ -93,34 +136,10 @@ class Overlay:
         self._root.attributes("-transparentcolor", TRANSPARENT_COLOR)
         self._root.attributes("-alpha", 0.0)  # unsichtbar, bis Styles gesetzt sind
         
-        try:
-            import ctypes
-            user32 = ctypes.windll.user32
-            class POINT(ctypes.Structure):
-                _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
-            pt = POINT()
-            user32.GetCursorPos(ctypes.byref(pt))
-            hMonitor = user32.MonitorFromPoint(pt, 2)
-            
-            class RECT(ctypes.Structure):
-                _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), 
-                            ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
-            class MONITORINFO(ctypes.Structure):
-                _fields_ = [("cbSize", ctypes.c_uint), ("rcMonitor", RECT), 
-                            ("rcWork", RECT), ("dwFlags", ctypes.c_uint)]
-            mi = MONITORINFO()
-            mi.cbSize = ctypes.sizeof(MONITORINFO)
-            user32.GetMonitorInfoW(hMonitor, ctypes.byref(mi))
-            
-            mon_left = mi.rcMonitor.left
-            mon_bottom = mi.rcMonitor.bottom
-            mon_width = mi.rcMonitor.right - mi.rcMonitor.left
-            x = mon_left + (mon_width - WIDTH) // 2
-            y = mon_bottom - HEIGHT - MARGIN_BOTTOM
-        except Exception as e:
-            log.warning(f"Monitor konnte nicht bestimmt werden: {e}")
-            x = (self._root.winfo_screenwidth() - WIDTH) // 2
-            y = self._root.winfo_screenheight() - HEIGHT - MARGIN_BOTTOM
+        # Immer auf dem Hauptmonitor: Tk liefert unter Windows die Maße des
+        # Primärmonitors, dessen Ursprung im virtuellen Screen (0,0) ist.
+        x = (self._root.winfo_screenwidth() - WIDTH) // 2
+        y = self._root.winfo_screenheight() - HEIGHT - MARGIN_BOTTOM
 
         self._root.geometry(f"{WIDTH}x{HEIGHT}+{x}+{y}")
 
@@ -143,6 +162,10 @@ class Overlay:
         self._indicator = [
             self._canvas.create_oval(0, 0, 0, 0, fill="", outline="")
             for _ in range(3)
+        ]
+        self._bars = [
+            self._canvas.create_rectangle(0, 0, 0, 0, fill=RECORD_COLOR, outline="")
+            for _ in range(BAR_COUNT)
         ]
         self._text = self._canvas.create_text(
             75,
@@ -192,6 +215,7 @@ class Overlay:
             return
         self._canvas.itemconfigure(self._text, text=STATE_TEXTS.get(state, ""))
         self._frame = 0
+        self._level = 0.0
         self._draw_indicator()
         self._root.deiconify()
         self._root.attributes("-topmost", True)
@@ -204,23 +228,36 @@ class Overlay:
             self._anim_running = False
             return
         self._frame += 1
+        if self._state == "recording":
+            # Eine Exception würde den after-Loop still beenden — daher abfangen.
+            try:
+                if self._level_provider is not None:
+                    raw = shape_level(self._level_provider())
+                else:
+                    raw = 0.4 + 0.4 * math.sin(self._frame * 0.35)
+            except Exception:
+                raw = 0.0
+            coeff = LEVEL_ATTACK if raw > self._level else LEVEL_DECAY
+            self._level += (raw - self._level) * coeff
         self._draw_indicator()
-        self._root.after(FRAME_MS, self._animate)
+        self._root.after(
+            RECORD_FRAME_MS if self._state == "recording" else FRAME_MS, self._animate
+        )
 
     def _draw_indicator(self) -> None:
         cy = HEIGHT // 2
         if self._state == "recording":
-            # Ein roter Punkt, Radius pulsiert.
-            radius = 6 + 2 * math.sin(self._frame * 0.5)
-            self._canvas.coords(
-                self._indicator[0], 45 - radius, cy - radius, 45 + radius, cy + radius
-            )
-            self._canvas.itemconfigure(
-                self._indicator[0], fill=RECORD_COLOR, outline=""
-            )
-            for dot in self._indicator[1:]:
+            # Equalizer-Balken, Höhe folgt dem echten Mikrofonpegel.
+            for i, (bar, h) in enumerate(
+                zip(self._bars, bar_heights(self._level, self._frame))
+            ):
+                x = _BARS_X0 + i * (BAR_WIDTH + BAR_GAP)
+                self._canvas.coords(bar, x, cy - h / 2, x + BAR_WIDTH, cy + h / 2)
+            for dot in self._indicator:
                 self._canvas.coords(dot, 0, 0, 0, 0)
         else:
+            for bar in self._bars:
+                self._canvas.coords(bar, 0, 0, 0, 0)
             # Drei gelbe Punkte, die nacheinander aufleuchten und hüpfen.
             for i, dot in enumerate(self._indicator):
                 phase = math.sin(self._frame * 0.55 - i * 0.9)
@@ -234,10 +271,17 @@ class Overlay:
 
 
 if __name__ == "__main__":
+    import random
     import time
 
     logging.basicConfig(level=logging.INFO)
-    overlay = Overlay()
+    _t0 = time.monotonic()
+
+    def fake_level() -> float:
+        t = time.monotonic() - _t0
+        return max(0.0, min(1.0, 0.45 + 0.45 * math.sin(t * 3.0) + random.uniform(-0.15, 0.15)))
+
+    overlay = Overlay(level_provider=fake_level)
     print("3 s Aufnahme-Anzeige …")
     overlay.set_state("recording")
     time.sleep(3)

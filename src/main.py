@@ -52,7 +52,7 @@ def main() -> None:
     transcriber = Transcriber(cfg)
     cleaner = Cleaner(cfg)
     inserter = Inserter(cfg["paste_restore_delay_ms"])
-    overlay = Overlay(cfg["overlay_enabled"])
+    overlay = Overlay(cfg["overlay_enabled"], level_provider=recorder.get_level)
 
     def toggle_cleanup():
         cfg["cleanup_enabled"] = not cfg["cleanup_enabled"]

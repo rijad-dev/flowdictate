@@ -3,11 +3,24 @@
 import io
 import threading
 import wave
+from array import array
 
 import sounddevice as sd
 
 CHANNELS = 1
 BYTES_PER_SAMPLE = 2  # int16
+INT16_FULL_SCALE = 32767
+LEVEL_STRIDE = 4  # nur jedes 4. Sample prüfen — Peak bleibt bei Sprache stabil
+
+
+def chunk_level(chunk: bytes, stride: int = LEVEL_STRIDE) -> float:
+    """Peak eines rohen int16-mono-Blocks, normiert auf 0.0-1.0."""
+    usable = len(chunk) - (len(chunk) % 2)
+    if usable == 0:
+        return 0.0
+    samples = array("h", chunk[:usable])
+    peak = max(abs(s) for s in samples[::stride])
+    return min(1.0, peak / INT16_FULL_SCALE)
 
 
 class RecorderError(Exception):
@@ -21,6 +34,7 @@ class Recorder:
         self._stream = None
         self._chunks: list[bytes] = []
         self._frames = 0
+        self._last_chunk: bytes = b""
         self._lock = threading.Lock()
 
     def start(self) -> None:
@@ -29,6 +43,7 @@ class Recorder:
                 return
             self._chunks = []
             self._frames = 0
+            self._last_chunk = b""
             try:
                 stream = sd.RawInputStream(
                     samplerate=self.sample_rate,
@@ -46,7 +61,9 @@ class Recorder:
 
     def _on_audio(self, indata, frames, time_info, status) -> None:
         # Läuft im PortAudio-Callback-Thread: nur Bytes kopieren.
-        self._chunks.append(bytes(indata))
+        data = bytes(indata)
+        self._chunks.append(data)
+        self._last_chunk = data
         self._frames += frames
         if self._frames >= self._max_frames:
             raise sd.CallbackStop  # Backstop; regulärer Auto-Stopp läuft über den Timer.
@@ -55,12 +72,19 @@ class Recorder:
     def is_recording(self) -> bool:
         return self._stream is not None
 
+    def get_level(self) -> float:
+        """Aktueller Mikrofonpegel 0.0-1.0; lockfrei (nur atomare Ref-Reads)."""
+        if self._stream is None:
+            return 0.0
+        return chunk_level(self._last_chunk)
+
     def stop(self) -> tuple[bytes, float]:
         """Stoppt die Aufnahme; gibt (WAV-Bytes, Dauer in Sekunden) zurück."""
         with self._lock:
             stream, self._stream = self._stream, None
             chunks, self._chunks = self._chunks, []
             frames, self._frames = self._frames, 0
+            self._last_chunk = b""
         if stream is not None:
             try:
                 stream.stop()
