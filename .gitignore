@@ -19,4 +19,5 @@ test.wav
 Thumbs.db
 .vscode/
 .idea/
-.claude/settings.local.json
+.claude/
+CLAUDE.md
